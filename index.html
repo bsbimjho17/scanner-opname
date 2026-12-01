@@ -38,7 +38,7 @@ button{font:inherit;border:0;border-radius:12px;padding:12px 18px;font-weight:70
   <div class="k"><div><span>Sistem</span><b id="kSys">0</b></div><div class="c"><span>Discan</span><b id="kScan">0</b></div><div class="m"><span>Minus</span><b id="kMin">0</b></div><div class="s"><span>Surplus</span><b id="kSur">0</b></div></div>
   <div class="vw" id="vw"><video id="v" playsinline muted autoplay></video><div class="aim"></div><div class="start" id="start"><div>Arahin kamera ke QR PID. Kebaca otomatis, langsung lanjut ke barang berikutnya.</div><button class="y" id="go">Mulai kamera</button></div></div>
   <div class="fb" id="fb"><div><b>Siap scan</b><span>Hijau = cocok · Merah = surplus · Kuning = double</span></div></div>
-  <div class="row"><input id="in" placeholder="Alat scanner / ketik PID lalu Enter" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+  <div class="row"><input id="in" placeholder="Alat scanner: langsung kebaca · Ketik: PID lalu Enter" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
   <div class="sync" id="sync"></div>
   <div class="rec" id="rec"></div>
 </div>
@@ -111,6 +111,11 @@ $('#cam').onclick=function(){facing=facing==='environment'?'user':'environment';
 document.addEventListener('visibilitychange',function(){if(document.hidden){stop();if(Q.length)flush()}else if(S&&S.st==='Scan'&&!stream&&$('#start').hidden)start()});
 window.addEventListener('beforeunload',function(e){if(Q.length){flush();e.preventDefault();e.returnValue=''}});
 var inp=$('#in');inp.onkeydown=function(e){if((e.key==='Enter'||e.key==='Tab')&&inp.value.trim()){e.preventDefault();add(inp.value);inp.value=''}};
+/* alat scanner ngetik super cepat (di bawah 35 ms per huruf). Kalau kebaca kayak gitu, langsung diproses tanpa nunggu Enter.
+   Ngetik manual (lebih lambat) tetap pakai Enter. Paste juga langsung diproses */
+(function(){var t=0,st=0,last=0;inp.addEventListener('input',function(e){var now=Date.now(),v=inp.value;if(!v){clearTimeout(t);return}
+  if(now-last>300||v.length<=1)st=now;last=now;clearTimeout(t);
+  if(e.inputType==='insertFromPaste'||v.length>=5&&(now-st)/Math.max(1,v.length-1)<35)t=setTimeout(function(){if(inp.value.trim()){add(inp.value);inp.value=''}},150)})})();
 $('#go').onclick=start;
 api('get').then(function(o){S=o;if(o.st!=='Scan'){fail('Scan sesi '+o.id+' udah ditutup (tahap '+o.st+'). Lanjut dari dashboard.');return}
   $('#lok').textContent=o.lok;$('#sid').textContent=o.id+' · '+o.gud.join(', ')+' · '+(o.nama||'');
