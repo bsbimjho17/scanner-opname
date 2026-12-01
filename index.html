@@ -35,6 +35,8 @@ button{font:inherit;border:0;border-radius:12px;padding:12px 18px;font-weight:70
 .ph{padding:8px 10px;border-radius:10px;background:#2d1414;border:1px solid #a33b35}.ph b{color:#ff7b72;display:block}.ph span{font-size:12px;color:#c8a3a0}
 .ps{display:grid;grid-template-columns:auto 1fr;gap:3px 8px;padding:7px 10px;border-radius:8px;background:#151a24;border-left:3px solid #ff7b72;font-size:12.5px}
 .ps i{font-style:normal;font-size:10.5px;font-weight:800;padding:1px 6px;border-radius:5px;background:#4a1d1a;color:#ff9a92;align-self:center}.ps.gudang{border-left-color:#f2b33d}.ps.gudang i{background:#4a3a12;color:#f5c466}
+.ph.db{background:#2d2310;border-color:#a8781f;margin-top:4px}.ph.db b{color:#f2b33d}.ps.db{border-left-color:#f2b33d}.ps.db i{background:#4a3a12;color:#f5c466}
+.ps button{grid-column:1/-1;justify-self:start;background:none;color:#6aa5ff;padding:0;font-size:12.5px;text-decoration:underline}
 .ps b{font-family:ui-monospace,Menlo,monospace}.ps span{grid-column:1/-1;color:#a4acbb}
 .err{margin:20px;padding:16px;border-radius:12px;background:#2d1414;border:1px solid #a33b35}
 </style></head><body>
@@ -75,8 +77,9 @@ function beep(k){try{navigator.vibrate&&navigator.vibrate(k==='good'?40:[70,50,7
 function save(){try{Q.length?localStorage.setItem(QK,JSON.stringify(Q)):localStorage.removeItem(QK)}catch(e){}}
 function add(raw){if(!S||S.st!=='Scan')return;var p=pidOf(raw);if(!p){fb('bad','Kode gak kebaca sebagai PID',String(raw).slice(0,60));beep('bad');return}
   var x=rows()[p]||{n:'',e:0,s:0},dbl=x.s>=Math.max(x.e,1);Q.push([p,1,Date.now()]);save();
-  if(dbl){fb('warn','DOUBLE: udah discan '+x.s+'x sebelumnya',p+(x.n?' · '+x.n:'')+' · tetap dihitung',p);beep('warn')}
-  else if(x.e>0){fb('good',x.s+1<x.e?'Cocok ('+(x.s+1)+' dari '+x.e+')':'Cocok',p+' · '+x.n,p);beep('good')}
+  if(dbl){fb('warn','SUDAH DISCAN '+(x.s+1)+'X',p+(x.n?' · '+x.n:'')+' · sebelumnya udah discan '+x.s+'x'+(x.e>1?' (sistem '+x.e+' pcs)':'')+'. Tetap dihitung, Batal kalau salah scan',p);
+    try{navigator.vibrate&&navigator.vibrate([120,60,120])}catch(e){}beep('warn');setTimeout(function(){beep('warn')},260)}
+  else if(x.e>0){fb('good',x.e>1?'Cocok ('+(x.s+1)+' dari '+x.e+')':'Cocok',p+' · '+x.n+(x.s?' · udah discan '+x.s+'x sebelumnya, sistem '+x.e+' pcs':''),p);beep('good')}
   else{fb('bad','SURPLUS: gak ada di stok lokasi ini, ngecek lokasinya...',p+(x.n?' · '+x.n:''),p);beep('bad')}
   REC.unshift([p,'belum kekirim']);draw();soon(x.e>0&&!dbl?700:100)}
 function undo(p){if(!confirm('Batalin 1 scan '+p+'?'))return;var i=-1;for(var j=Q.length-1;j>=0;j--)if(Q[j][0]===p&&Q[j][1]>0){i=j;break}
@@ -85,7 +88,11 @@ var REC=[];
 function draw(){kpi();var m=rows(),ex={};S.exp.forEach(function(e){ex[e[0]]=1});
   var P=Object.keys(m).filter(function(p){return !ex[p]&&m[p].s>0});
   $('#pisah').innerHTML=P.length?'<div class="ph"><b>Harus dipisah ('+P.length+' PID)</b><span>Fisiknya di sini, tapi di sistem bukan punya lokasi / gudang ini</span></div>'+P.map(function(p){var u=S.unk[p],k=u?kind(u):'';
-    return '<div class="ps '+k+'"><i>'+(JENIS[k]||'CEK LOKASI')+'</i><b>'+esc(p)+'</b><span>'+esc(u&&u[0]||'')+(u?(u[1]?' · milik '+esc(u[1]):' · gak ada di sistem mana pun'):' · ngecek lokasinya...')+'</span></div>'}).join(''):'';$('#rec').innerHTML=REC.slice(0,15).map(function(r){var x=m[r[0]]||{e:0,s:0,n:''};return '<div class="'+(!x.e?'sp':x.s>x.e?'db':'')+'"><b>'+esc(r[0])+'</b><small>'+esc(r[1])+'</small><span>'+esc(x.n||'(gak ada di stok sistem lokasi ini)')+'</span><button data-p="'+esc(r[0])+'">Batal</button></div>'}).join('');
+    return '<div class="ps '+k+'"><i>'+(JENIS[k]||'CEK LOKASI')+'</i><b>'+esc(p)+'</b><span>'+esc(u&&u[0]||'')+(u?(u[1]?' · milik '+esc(u[1]):' · gak ada di sistem mana pun'):' · ngecek lokasinya...')+'</span></div>'}).join(''):'';
+  var DB=Object.keys(m).filter(function(p){return m[p].s>Math.max(m[p].e,1)}).sort(function(a,b){return m[b].s-m[a].s});
+  if(DB.length)$('#pisah').innerHTML+='<div class="ph db"><b>Discan lebih dari 1x ('+DB.length+' PID)</b><span>Memang ada lebih dari 1, atau ke-scan dobel? Kalau dobel, Batal</span></div>'+DB.map(function(p){var x=m[p];
+    return '<div class="ps db"><i>'+x.s+'X DISCAN</i><b>'+esc(p)+'</b><span>'+esc(x.n||(S.unk[p]||[''])[0]||'')+(x.e?' · sistem '+x.e+' pcs':'')+'</span><button data-p2="'+esc(p)+'">Batal 1</button></div>'}).join('');
+  Array.prototype.forEach.call(document.querySelectorAll('#pisah [data-p2]'),function(b){b.onclick=function(){undo(b.dataset.p2)}});$('#rec').innerHTML=REC.slice(0,15).map(function(r){var x=m[r[0]]||{e:0,s:0,n:''};return '<div class="'+(!x.e?'sp':x.s>x.e?'db':'')+'"><b>'+esc(r[0])+'</b><small>'+esc(r[1])+'</small><span>'+esc(x.n||'(gak ada di stok sistem lokasi ini)')+'</span><button data-p="'+esc(r[0])+'">Batal</button></div>'}).join('');
   Array.prototype.forEach.call(document.querySelectorAll('#rec [data-p]'),function(b){b.onclick=function(){undo(b.dataset.p)}});
   var s=$('#sync'),n=Q.length;s.className='sync'+(err?' bad':n?' dt':'');s.textContent=err?'Gagal kirim ('+err.slice(0,70)+'), '+n+' scan antre di HP ini, dicoba lagi otomatis':n?(busy?'Ngirim ':'Antre ')+n+' scan...':'Semua scan tersimpan di server'}
 function soon(ms){clearTimeout(tmr);tmr=setTimeout(flush,ms)}
