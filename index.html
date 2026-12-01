@@ -55,7 +55,7 @@ try{Q=JSON.parse(localStorage.getItem(QK)||'[]')}catch(e){Q=[]}
 var pidOf=function(t){var s=String(t||'').toUpperCase().replace(/\s+/g,''),m=s.match(/PID[0-9A-Z]+/);if(m)s=m[0];return /^[0-9A-Z][0-9A-Z\-_.\/]{1,59}$/.test(s)?s:''};
 function api(a,x){
   if(DEMO){if(!S)S={id:'OP-DEMO',lok:'Demo',gud:['GUDANG'],st:'Scan',exp:[['PID1001','LCD IPHONE 11',1],['PID1002','BATERAI IPHONE 12',2],['PID1003','KAMERA IPHONE 13',1]],sc:{},unk:{},log:[],nama:'Demo'};
-    var o=JSON.parse(JSON.stringify(S));(x&&x.ops||[]).forEach(function(op){var p=op[0];o.sc[p]=Math.max(0,(o.sc[p]||0)+(op[1]<0?-1:1));if(!o.sc[p])delete o.sc[p];o.log.push(['',p,op[1],'Demo'])});return new Promise(function(r){setTimeout(function(){r(o)},200)})}
+    var o=JSON.parse(JSON.stringify(S));(x&&x.ops||[]).forEach(function(op){var p=op[0];o.sc[p]=Math.max(0,(o.sc[p]||0)+(op[1]<0?-1:1));if(!o.sc[p])delete o.sc[p];o.log.push(['',p,op[1],'Demo'])});if(a!=='get')S=o;return new Promise(function(r){setTimeout(function(){r(o)},200)})}
   if(!H.u||!H.k)return Promise.reject(new Error('Link scanner gak lengkap. Buka lagi dari dashboard (Scan Opname > Scanner kamera).'));
   return fetch(H.u,{method:'POST',body:JSON.stringify(Object.assign({a:a,k:H.k},x||{})),redirect:'follow'}).then(function(r){return r.json()}).then(function(j){if(j.err)throw new Error(j.err);return j})}
 function rows(){var m={};S.exp.forEach(function(e){m[e[0]]={n:e[1],e:e[2],s:0}});Object.keys(S.sc).forEach(function(p){(m[p]=m[p]||{n:(S.unk[p]||[''])[0],e:0,s:0}).s=S.sc[p]});
@@ -81,25 +81,31 @@ function draw(){kpi();var m=rows();$('#rec').innerHTML=REC.slice(0,15).map(funct
   var s=$('#sync'),n=Q.length;s.className='sync'+(err?' bad':n?' dt':'');s.textContent=err?'Gagal kirim ('+err.slice(0,70)+'), '+n+' scan antre di HP ini, dicoba lagi otomatis':n?(busy?'Ngirim ':'Antre ')+n+' scan...':'Semua scan tersimpan di server'}
 function soon(ms){clearTimeout(tmr);tmr=setTimeout(flush,ms)}
 function flush(){if(!Q.length||busy){if(busy)soon(800);return}busy=true;var n=Math.min(Q.length,300),ops=Q.slice(0,n);draw();
-  api('scan',{ops:ops}).then(function(o){Q.splice(0,n);save();S=o;err='';busy=false;REC=REC.map(function(r){return r[1]==='belum kekirim'?[r[0],'terkirim']:r});draw();if(Q.length)soon(300)})
+  api('scan',{ops:ops}).then(function(o){Q.splice(0,n);save();merge(o);err='';busy=false;REC=REC.map(function(r){return r[1]==='belum kekirim'?[r[0],'terkirim']:r});draw();if(Q.length)soon(300)})
   .catch(function(e){busy=false;err=String(e&&e.message||e);if(/ditutup|tahap/i.test(err)){Q=[];save();stop();fail('Scan sesi ini udah ditutup. Lanjut validasi dari dashboard.')}else soon(5000);draw()})}
+/* balasan server cuma jumlah scan & info surplus; daftar stok sistem dipakai yang udah diambil di awal */
+function merge(o){if(!o||!S)return;S.st=o.st||S.st;S.sc=o.sc||S.sc;S.unk=o.unk||S.unk;if(o.log)S.log=o.log}
 function fail(t){$('#err').hidden=false;$('#err').textContent=t;$('#app').hidden=true}
 /* kamera live + auto detect */
 function detector(){if(det)return Promise.resolve(det);
   if('BarcodeDetector' in window)return BarcodeDetector.getSupportedFormats().then(function(f){if(f.indexOf('qr_code')<0)throw 0;return det={bd:new BarcodeDetector({formats:['qr_code','data_matrix'].filter(function(x){return f.indexOf(x)>=0})})}}).catch(function(){return jsqr()});
   return jsqr()}
-function jsqr(){return new Promise(function(res,rej){if(window.jsQR)return res(det={jq:window.jsQR});var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';s.integrity='sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx';s.crossOrigin='anonymous';
-  s.onload=function(){window.jsQR?res(det={jq:window.jsQR}):rej(new Error('jsQR gak kebaca'))};s.onerror=function(){rej(new Error('Pembaca QR gagal dimuat, cek internet'))};document.head.appendChild(s)})}
+/* jsQR (iPhone / browser tanpa BarcodeDetector): versi minify di repo yang sama (sekitar 4x lebih kecil), cadangannya CDN pakai SRI */
+function load(src,sri){return new Promise(function(res,rej){var s=document.createElement('script');s.src=src;if(sri){s.integrity=sri;s.crossOrigin='anonymous'}s.onload=res;s.onerror=rej;document.head.appendChild(s)})}
+function jsqr(){if(window.jsQR)return Promise.resolve(det={jq:window.jsQR});
+  return load('jsqr.min.js').catch(function(){return load('https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js','sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx')})
+    .then(function(){if(!window.jsQR)throw new Error('jsQR gak kebaca');return det={jq:window.jsQR}},function(){throw new Error('Pembaca QR gagal dimuat, cek internet')})}
 var cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
 function read(v){if(det.bd)return det.bd.detect(v).then(function(c){return c&&c[0]?c[0].rawValue:''}).catch(function(){return ''});
-  var w=v.videoWidth,h=v.videoHeight,sz=Math.min(w,h)*0.75,sc=Math.min(1,640/sz);cv.width=Math.round(sz*sc);cv.height=cv.width;
+  var w=v.videoWidth,h=v.videoHeight,sz=Math.min(w,h)*0.7,sc=Math.min(1,480/sz);cv.width=Math.round(sz*sc);cv.height=cv.width;
   cx.drawImage(v,(w-sz)/2,(h-sz)/2,sz,sz,0,0,cv.width,cv.height);var r=det.jq(cx.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height,{inversionAttempts:'attemptBoth'});return Promise.resolve(r?r.data:'')}
 function start(){$('#start').innerHTML='<div>Nyalain kamera...</div>';
-  detector().then(function(){return navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing},width:{ideal:1280},height:{ideal:720}},audio:false})}).then(function(st){stream=st;var v=$('#v');v.srcObject=st;return v.play()}).then(function(){$('#start').hidden=true;$('#cam').hidden=false;loop()})
+  detector().then(function(){return navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing},width:{ideal:960},height:{ideal:720},frameRate:{ideal:24,max:30}},audio:false})}).then(function(st){stream=st;var v=$('#v');v.srcObject=st;return v.play()}).then(function(){$('#start').hidden=true;$('#cam').hidden=false;loop()})
   .catch(function(e){$('#start').hidden=false;$('#start').innerHTML='<div>Kamera gak bisa dibuka ('+esc(e&&e.name||e&&e.message||e)+'). Izinkan akses kamera buat halaman ini di pengaturan browser, terus coba lagi.</div><button class="y" id="go">Coba lagi</button>';$('#go').onclick=start})}
-function loop(){if(!stream)return;var v=$('#v');(v.readyState>=2?read(v):Promise.resolve('')).then(function(t){
+var cost=60;
+function loop(){if(!stream)return;var v=$('#v'),t0=Date.now();(v.readyState>=2?read(v):Promise.resolve('')).then(function(t){cost=cost*.7+(Date.now()-t0)*.3;
   /* QR yang sama gak dihitung lagi selama masih di depan kamera. Dihitung lagi kalau udah ilang dari kamera 2,5 detik (berarti discan ulang) */
-  if(t){var now=Date.now();if(t!==last||now-lastT>2500)add(t);last=t;lastT=now}setTimeout(loop,det.bd?100:160)})}
+  if(t){var now=Date.now();if(t!==last||now-lastT>2500)add(t);last=t;lastT=now}setTimeout(loop,Math.max(det.bd?90:120,cost*1.5))})}
 function stop(){if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null}}
 $('#cam').onclick=function(){facing=facing==='environment'?'user':'environment';stop();start()};
 document.addEventListener('visibilitychange',function(){if(document.hidden){stop();if(Q.length)flush()}else if(S&&S.st==='Scan'&&!stream&&$('#start').hidden)start()});
@@ -110,7 +116,7 @@ api('get').then(function(o){S=o;if(o.st!=='Scan'){fail('Scan sesi '+o.id+' udah 
   $('#lok').textContent=o.lok;$('#sid').textContent=o.id+' · '+o.gud.join(', ')+' · '+(o.nama||'');
   REC=(o.log||[]).filter(function(x){return x[2]>0}).reverse().map(function(x){return [x[1],(x[0]||'').slice(11,19)+' · '+x[3]]});
   $('#app').hidden=false;draw();if(Q.length)soon(300);start();
-  setInterval(function(){if(!busy&&!Q.length&&!document.hidden)api('get').then(function(o2){if(!busy&&!Q.length){S=o2;draw()}}).catch(function(){})},20000)})
+  setInterval(function(){if(!busy&&!Q.length&&!document.hidden)api('sc').then(function(o2){if(!busy&&!Q.length){merge(o2);draw();if(S.st!=='Scan'){stop();fail('Scan sesi ini udah ditutup. Lanjut validasi dari dashboard.')}}}).catch(function(){})},20000)})
 .catch(function(e){fail(String(e&&e.message||e))});
 })();
 </script>
