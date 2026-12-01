@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="id"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
+<title>Scanner Opname</title>
+<!-- Scanner Opname (v129): halaman ini di-host di luar Apps Script biar kamera live boleh dipakai.
+     Dibuka dari dashboard (Scan Opname > Scanner kamera (auto)), bawa alamat /exec + tiket scan di bagian # link.
+     Gak nyimpen data apa-apa selain antrean scan yang belum kekirim (localStorage). -->
+<style>
+*{box-sizing:border-box}html,body{margin:0;background:#0b0e14;color:#e8ecf3;font:15px/1.4 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif}
+.top{padding:10px 14px calc(8px);display:flex;justify-content:space-between;gap:10px;align-items:center}
+.top b{font-size:16px}.top small{color:#8b93a5;display:block;font-size:12px}
+.k{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:0 10px}
+.k div{background:#151a24;border:1px solid #232a38;border-radius:10px;padding:6px 8px}.k span{font-size:10.5px;color:#8b93a5;display:block}.k b{font-size:17px}
+.k .m b{color:#ff7b72}.k .s b{color:#f2b33d}.k .c b{color:#4cc38a}
+.vw{position:relative;margin:10px;border-radius:16px;overflow:hidden;background:#000;aspect-ratio:3/4;max-height:52vh;width:calc(100% - 20px)}
+.vw video{width:100%;height:100%;object-fit:cover;display:block}
+.aim{position:absolute;left:50%;top:50%;width:62%;aspect-ratio:1;transform:translate(-50%,-50%);border:3px solid rgba(255,255,255,.9);border-radius:18px;box-shadow:0 0 0 999px rgba(0,0,0,.3);transition:border-color .15s}
+.vw.good .aim{border-color:#4cc38a}.vw.bad .aim{border-color:#ff7b72}.vw.warn .aim{border-color:#f2b33d}
+.start{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;padding:20px;text-align:center;color:#c8cfdb}
+button{font:inherit;border:0;border-radius:12px;padding:12px 18px;font-weight:700;cursor:pointer}
+.y{background:#ffd400;color:#111}.g{background:#232a38;color:#e8ecf3}
+.fb{margin:0 10px;padding:10px 12px;border-radius:12px;background:#151a24;border:1px solid #232a38;min-height:58px;display:flex;justify-content:space-between;gap:10px;align-items:center}
+.fb b{display:block;font-size:16px}.fb span{font-size:12.5px;color:#a4acbb;word-break:break-all}
+.fb.good{background:#10291d;border-color:#2f8f5f}.fb.good b{color:#4cc38a}
+.fb.bad{background:#2d1414;border-color:#a33b35}.fb.bad b{color:#ff7b72}
+.fb.warn{background:#2d2310;border-color:#a8781f}.fb.warn b{color:#f2b33d}
+.fb button{padding:8px 12px;font-size:13px}
+.row{display:flex;gap:8px;padding:10px;align-items:center}.row input{flex:1;min-width:0;height:44px;border-radius:12px;border:1px solid #2b3344;background:#151a24;color:#e8ecf3;padding:0 12px;font:15px ui-monospace,Menlo,monospace}
+.sync{margin:0 10px;font-size:12px;font-weight:700;color:#4cc38a}.sync.dt{color:#6aa5ff}.sync.bad{color:#ff7b72}
+.rec{padding:6px 10px 30px}.rec div{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:8px 10px;border-radius:10px;background:#151a24;margin-bottom:5px;border-left:3px solid #4cc38a;font-size:12.5px}
+.rec div.sp{border-left-color:#ff7b72}.rec div.db{border-left-color:#f2b33d}.rec b{font-family:ui-monospace,Menlo,monospace}.rec small{color:#8b93a5}.rec span{color:#a4acbb;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rec button{background:none;color:#6aa5ff;padding:0;font-size:12.5px;text-decoration:underline}
+.err{margin:20px;padding:16px;border-radius:12px;background:#2d1414;border:1px solid #a33b35}
+</style></head><body>
+<div class="top"><div><b id="lok">Scanner Opname</b><small id="sid">Nyambung ke server...</small></div><button class="g" id="cam" hidden>Ganti kamera</button></div>
+<div id="app" hidden>
+  <div class="k"><div><span>Sistem</span><b id="kSys">0</b></div><div class="c"><span>Discan</span><b id="kScan">0</b></div><div class="m"><span>Minus</span><b id="kMin">0</b></div><div class="s"><span>Surplus</span><b id="kSur">0</b></div></div>
+  <div class="vw" id="vw"><video id="v" playsinline muted autoplay></video><div class="aim"></div><div class="start" id="start"><div>Arahin kamera ke QR PID. Kebaca otomatis, langsung lanjut ke barang berikutnya.</div><button class="y" id="go">Mulai kamera</button></div></div>
+  <div class="fb" id="fb"><div><b>Siap scan</b><span>Hijau = cocok · Merah = surplus · Kuning = double</span></div></div>
+  <div class="row"><input id="in" placeholder="Alat scanner / ketik PID lalu Enter" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+  <div class="sync" id="sync"></div>
+  <div class="rec" id="rec"></div>
+</div>
+<div class="err" id="err" hidden></div>
+<script>
+(function(){
+var $=function(s){return document.querySelector(s)},esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})};
+var H={};location.hash.slice(1).split('&').forEach(function(x){var i=x.indexOf('=');if(i>0)H[x.slice(0,i)]=decodeURIComponent(x.slice(i+1))});
+/* tiket dipindah dari link ke sessionStorage biar gak kebawa kalau link-nya di-share */
+if(H.k){try{sessionStorage.setItem('sc-tk',JSON.stringify({u:H.u,k:H.k}))}catch(e){}history.replaceState(null,'',location.pathname)}
+else{try{var t=JSON.parse(sessionStorage.getItem('sc-tk')||'null');if(t){H.u=t.u;H.k=t.k}}catch(e){}}
+var DEMO=!!H.demo,S=null,Q=[],busy=false,err='',QK='sc-q:'+(H.k||'demo').slice(0,12),last='',lastT=0,det=null,stream=null,facing='environment',tmr=0,ac=null;
+try{Q=JSON.parse(localStorage.getItem(QK)||'[]')}catch(e){Q=[]}
+var pidOf=function(t){var s=String(t||'').toUpperCase().replace(/\s+/g,''),m=s.match(/PID[0-9A-Z]+/);if(m)s=m[0];return /^[0-9A-Z][0-9A-Z\-_.\/]{1,59}$/.test(s)?s:''};
+function api(a,x){
+  if(DEMO){if(!S)S={id:'OP-DEMO',lok:'Demo',gud:['GUDANG'],st:'Scan',exp:[['PID1001','LCD IPHONE 11',1],['PID1002','BATERAI IPHONE 12',2],['PID1003','KAMERA IPHONE 13',1]],sc:{},unk:{},log:[],nama:'Demo'};
+    var o=JSON.parse(JSON.stringify(S));(x&&x.ops||[]).forEach(function(op){var p=op[0];o.sc[p]=Math.max(0,(o.sc[p]||0)+(op[1]<0?-1:1));if(!o.sc[p])delete o.sc[p];o.log.push(['',p,op[1],'Demo'])});return new Promise(function(r){setTimeout(function(){r(o)},200)})}
+  if(!H.u||!H.k)return Promise.reject(new Error('Link scanner gak lengkap. Buka lagi dari dashboard (Scan Opname > Scanner kamera).'));
+  return fetch(H.u,{method:'POST',body:JSON.stringify(Object.assign({a:a,k:H.k},x||{})),redirect:'follow'}).then(function(r){return r.json()}).then(function(j){if(j.err)throw new Error(j.err);return j})}
+function rows(){var m={};S.exp.forEach(function(e){m[e[0]]={n:e[1],e:e[2],s:0}});Object.keys(S.sc).forEach(function(p){(m[p]=m[p]||{n:(S.unk[p]||[''])[0],e:0,s:0}).s=S.sc[p]});
+  Q.forEach(function(q){var x=m[q[0]]||(m[q[0]]={n:'',e:0,s:0});x.s=Math.max(0,x.s+(q[1]<0?-1:1))});return m}
+function kpi(){var m=rows(),sys=0,sc=0,mi=0,su=0;Object.keys(m).forEach(function(p){var x=m[p],d=x.s-x.e;sys+=x.e;sc+=x.s;if(d<0)mi-=d;else su+=d});
+  $('#kSys').textContent=sys;$('#kScan').textContent=sc;$('#kMin').textContent=mi;$('#kSur').textContent=su}
+function fb(k,t,s,p){var e=$('#fb');e.className='fb '+k;e.innerHTML='<div><b>'+esc(t)+'</b><span>'+esc(s)+'</span></div>'+(p?'<button class="g" id="un">Batal</button>':'');if(p)$('#un').onclick=function(){undo(p)};
+  var v=$('#vw');v.className='vw '+k;clearTimeout(fb.t);fb.t=setTimeout(function(){v.className='vw'},700)}
+function beep(k){try{navigator.vibrate&&navigator.vibrate(k==='good'?40:[70,50,70])}catch(e){}
+  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();var o=ac.createOscillator(),g=ac.createGain();o.type='square';o.frequency.value=k==='good'?1320:k==='warn'?660:330;g.gain.value=.07;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+(k==='good'?.08:.28))}catch(e){}}
+function save(){try{Q.length?localStorage.setItem(QK,JSON.stringify(Q)):localStorage.removeItem(QK)}catch(e){}}
+function add(raw){if(!S||S.st!=='Scan')return;var p=pidOf(raw);if(!p){fb('bad','Kode gak kebaca sebagai PID',String(raw).slice(0,60));beep('bad');return}
+  var x=rows()[p]||{n:'',e:0,s:0},dbl=x.s>=Math.max(x.e,1);Q.push([p,1,Date.now()]);save();
+  if(dbl){fb('warn','DOUBLE: udah discan '+x.s+'x sebelumnya',p+(x.n?' · '+x.n:'')+' · tetap dihitung',p);beep('warn')}
+  else if(x.e>0){fb('good',x.s+1<x.e?'Cocok ('+(x.s+1)+' dari '+x.e+')':'Cocok',p+' · '+x.n,p);beep('good')}
+  else{fb('bad','SURPLUS: gak ada di stok sistem lokasi ini',p+(x.n?' · '+x.n:''),p);beep('bad')}
+  REC.unshift([p,'belum kekirim']);draw();soon(700)}
+function undo(p){if(!confirm('Batalin 1 scan '+p+'?'))return;var i=-1;for(var j=Q.length-1;j>=0;j--)if(Q[j][0]===p&&Q[j][1]>0){i=j;break}
+  if(i>=0)Q.splice(i,1);else Q.push([p,-1,Date.now()]);save();for(var r=0;r<REC.length;r++)if(REC[r][0]===p){REC.splice(r,1);break}fb('','1 scan dibatalin',p);draw();soon(700)}
+var REC=[];
+function draw(){kpi();var m=rows();$('#rec').innerHTML=REC.slice(0,15).map(function(r){var x=m[r[0]]||{e:0,s:0,n:''};return '<div class="'+(!x.e?'sp':x.s>x.e?'db':'')+'"><b>'+esc(r[0])+'</b><small>'+esc(r[1])+'</small><span>'+esc(x.n||'(gak ada di stok sistem lokasi ini)')+'</span><button data-p="'+esc(r[0])+'">Batal</button></div>'}).join('');
+  Array.prototype.forEach.call(document.querySelectorAll('#rec [data-p]'),function(b){b.onclick=function(){undo(b.dataset.p)}});
+  var s=$('#sync'),n=Q.length;s.className='sync'+(err?' bad':n?' dt':'');s.textContent=err?'Gagal kirim ('+err.slice(0,70)+'), '+n+' scan antre di HP ini, dicoba lagi otomatis':n?(busy?'Ngirim ':'Antre ')+n+' scan...':'Semua scan tersimpan di server'}
+function soon(ms){clearTimeout(tmr);tmr=setTimeout(flush,ms)}
+function flush(){if(!Q.length||busy){if(busy)soon(800);return}busy=true;var n=Math.min(Q.length,300),ops=Q.slice(0,n);draw();
+  api('scan',{ops:ops}).then(function(o){Q.splice(0,n);save();S=o;err='';busy=false;REC=REC.map(function(r){return r[1]==='belum kekirim'?[r[0],'terkirim']:r});draw();if(Q.length)soon(300)})
+  .catch(function(e){busy=false;err=String(e&&e.message||e);if(/ditutup|tahap/i.test(err)){Q=[];save();stop();fail('Scan sesi ini udah ditutup. Lanjut validasi dari dashboard.')}else soon(5000);draw()})}
+function fail(t){$('#err').hidden=false;$('#err').textContent=t;$('#app').hidden=true}
+/* kamera live + auto detect */
+function detector(){if(det)return Promise.resolve(det);
+  if('BarcodeDetector' in window)return BarcodeDetector.getSupportedFormats().then(function(f){if(f.indexOf('qr_code')<0)throw 0;return det={bd:new BarcodeDetector({formats:['qr_code','data_matrix'].filter(function(x){return f.indexOf(x)>=0})})}}).catch(function(){return jsqr()});
+  return jsqr()}
+function jsqr(){return new Promise(function(res,rej){if(window.jsQR)return res(det={jq:window.jsQR});var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';s.integrity='sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx';s.crossOrigin='anonymous';
+  s.onload=function(){window.jsQR?res(det={jq:window.jsQR}):rej(new Error('jsQR gak kebaca'))};s.onerror=function(){rej(new Error('Pembaca QR gagal dimuat, cek internet'))};document.head.appendChild(s)})}
+var cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
+function read(v){if(det.bd)return det.bd.detect(v).then(function(c){return c&&c[0]?c[0].rawValue:''}).catch(function(){return ''});
+  var w=v.videoWidth,h=v.videoHeight,sz=Math.min(w,h)*0.75,sc=Math.min(1,640/sz);cv.width=Math.round(sz*sc);cv.height=cv.width;
+  cx.drawImage(v,(w-sz)/2,(h-sz)/2,sz,sz,0,0,cv.width,cv.height);var r=det.jq(cx.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height,{inversionAttempts:'attemptBoth'});return Promise.resolve(r?r.data:'')}
+function start(){$('#start').innerHTML='<div>Nyalain kamera...</div>';
+  detector().then(function(){return navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing},width:{ideal:1280},height:{ideal:720}},audio:false})}).then(function(st){stream=st;var v=$('#v');v.srcObject=st;return v.play()}).then(function(){$('#start').hidden=true;$('#cam').hidden=false;loop()})
+  .catch(function(e){$('#start').hidden=false;$('#start').innerHTML='<div>Kamera gak bisa dibuka ('+esc(e&&e.name||e&&e.message||e)+'). Izinkan akses kamera buat halaman ini di pengaturan browser, terus coba lagi.</div><button class="y" id="go">Coba lagi</button>';$('#go').onclick=start})}
+function loop(){if(!stream)return;var v=$('#v');(v.readyState>=2?read(v):Promise.resolve('')).then(function(t){
+  /* QR yang sama gak dihitung lagi selama masih di depan kamera. Dihitung lagi kalau udah ilang dari kamera 2,5 detik (berarti discan ulang) */
+  if(t){var now=Date.now();if(t!==last||now-lastT>2500)add(t);last=t;lastT=now}setTimeout(loop,det.bd?100:160)})}
+function stop(){if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null}}
+$('#cam').onclick=function(){facing=facing==='environment'?'user':'environment';stop();start()};
+document.addEventListener('visibilitychange',function(){if(document.hidden){stop();if(Q.length)flush()}else if(S&&S.st==='Scan'&&!stream&&$('#start').hidden)start()});
+window.addEventListener('beforeunload',function(e){if(Q.length){flush();e.preventDefault();e.returnValue=''}});
+var inp=$('#in');inp.onkeydown=function(e){if((e.key==='Enter'||e.key==='Tab')&&inp.value.trim()){e.preventDefault();add(inp.value);inp.value=''}};
+$('#go').onclick=start;
+api('get').then(function(o){S=o;if(o.st!=='Scan'){fail('Scan sesi '+o.id+' udah ditutup (tahap '+o.st+'). Lanjut dari dashboard.');return}
+  $('#lok').textContent=o.lok;$('#sid').textContent=o.id+' · '+o.gud.join(', ')+' · '+(o.nama||'');
+  REC=(o.log||[]).filter(function(x){return x[2]>0}).reverse().map(function(x){return [x[1],(x[0]||'').slice(11,19)+' · '+x[3]]});
+  $('#app').hidden=false;draw();if(Q.length)soon(300);start();
+  setInterval(function(){if(!busy&&!Q.length&&!document.hidden)api('get').then(function(o2){if(!busy&&!Q.length){S=o2;draw()}}).catch(function(){})},20000)})
+.catch(function(e){fail(String(e&&e.message||e))});
+})();
+</script>
+</body></html>
