@@ -75,7 +75,8 @@ function fb(k,t,s,p){var e=$('#fb');e.className='fb '+k;e.innerHTML='<div><b>'+e
 function beep(k){try{navigator.vibrate&&navigator.vibrate(k==='good'?40:[70,50,70])}catch(e){}
   try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();var o=ac.createOscillator(),g=ac.createGain();o.type='square';o.frequency.value=k==='good'?1320:k==='warn'?660:330;g.gain.value=.07;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+(k==='good'?.08:.28))}catch(e){}}
 function save(){try{Q.length?localStorage.setItem(QK,JSON.stringify(Q)):localStorage.removeItem(QK)}catch(e){}}
-function add(raw){if(!S||S.st!=='Scan')return;var p=pidOf(raw);if(!p){fb('bad','Kode gak kebaca sebagai PID',String(raw).slice(0,60));beep('bad');return}
+function bisa(st){return st==='Scan'||st==='Validasi 1'||st==='Validasi 2'}
+function add(raw){if(!S||!bisa(S.st))return;var p=pidOf(raw);if(!p){fb('bad','Kode gak kebaca sebagai PID',String(raw).slice(0,60));beep('bad');return}
   var x=rows()[p]||{n:'',e:0,s:0},dbl=x.s>=Math.max(x.e,1);Q.push([p,1,Date.now()]);save();
   if(dbl){fb('warn','SUDAH DISCAN '+(x.s+1)+'X',p+(x.n?' · '+x.n:'')+' · sebelumnya udah discan '+x.s+'x'+(x.e>1?' (sistem '+x.e+' pcs)':'')+'. Tetap dihitung, Batal kalau salah scan',p);
     try{navigator.vibrate&&navigator.vibrate([120,60,120])}catch(e){}beep('warn');setTimeout(function(){beep('warn')},260)}
@@ -130,7 +131,7 @@ function loop(){if(!stream)return;var v=$('#v'),t0=Date.now();(v.readyState>=2?r
   if(t){var now=Date.now();if(t!==last||now-lastT>2500)add(t);last=t;lastT=now}setTimeout(loop,Math.max(det.bd?90:120,cost*1.5))})}
 function stop(){if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null}}
 $('#cam').onclick=function(){facing=facing==='environment'?'user':'environment';stop();start()};
-document.addEventListener('visibilitychange',function(){if(document.hidden){stop();if(Q.length)flush()}else if(S&&S.st==='Scan'&&!stream&&$('#start').hidden)start()});
+document.addEventListener('visibilitychange',function(){if(document.hidden){stop();if(Q.length)flush()}else if(S&&bisa(S.st)&&!stream&&$('#start').hidden)start()});
 window.addEventListener('beforeunload',function(e){if(Q.length){flush();e.preventDefault();e.returnValue=''}});
 var inp=$('#in');inp.onkeydown=function(e){if((e.key==='Enter'||e.key==='Tab')&&inp.value.trim()){e.preventDefault();add(inp.value);inp.value=''}};
 /* alat scanner ngetik super cepat (di bawah 35 ms per huruf). Kalau kebaca kayak gitu, langsung diproses tanpa nunggu Enter.
@@ -140,11 +141,11 @@ var inp=$('#in');inp.onkeydown=function(e){if((e.key==='Enter'||e.key==='Tab')&&
   if(e.inputType==='insertText'&&e.data&&e.data.length===1){run=now-last<30?run+1:1;last=now}else{run=0;last=0}
   if(e.inputType==='insertFromPaste'||run>=8)t=setTimeout(function(){if(inp.value.trim()){add(inp.value);inp.value='';run=0}},150)})})();
 $('#go').onclick=start;
-api('get').then(function(o){S=o;if(o.st!=='Scan'){fail('Scan sesi '+o.id+' udah ditutup (tahap '+o.st+'). Lanjut dari dashboard.');return}
+api('get').then(function(o){S=o;if(!bisa(o.st)){fail('Sesi '+o.id+' udah '+o.st+', gak bisa scan lagi.');return}
   $('#lok').textContent=o.lok;$('#sid').textContent=o.id+' · '+o.gud.join(', ')+' · '+(o.nama||'');
   REC=(o.log||[]).filter(function(x){return x[2]>0}).reverse().map(function(x){return [x[1],(x[0]||'').slice(11,19)+' · '+x[3]]});
   $('#app').hidden=false;draw();if(Q.length)soon(300);start();
-  setInterval(function(){if(!busy&&!Q.length&&!document.hidden)api('sc').then(function(o2){if(!busy&&!Q.length){merge(o2);draw();if(S.st!=='Scan'){stop();fail('Scan sesi ini udah ditutup. Lanjut validasi dari dashboard.')}}}).catch(function(){})},20000)})
+  setInterval(function(){if(!busy&&!Q.length&&!document.hidden)api('sc').then(function(o2){if(!busy&&!Q.length){merge(o2);draw();if(!bisa(S.st)){stop();fail('Opname sesi ini udah selesai, scan ditutup.')}}}).catch(function(){})},20000)})
 .catch(function(e){fail(String(e&&e.message||e))});
 })();
 </script>
