@@ -42,6 +42,8 @@ button{font:inherit;border:0;border-radius:12px;padding:12px 18px;font-weight:70
 .ph.db{background:#2d2310;border-color:#a8781f;margin-top:4px}.ph.db b{color:#f2b33d}.ps.db{border-left-color:#f2b33d}.ps.db i{background:#4a3a12;color:#f5c466}
 .ps button{grid-column:1/-1;justify-self:start;background:none;color:#6aa5ff;padding:0;font-size:12.5px;text-decoration:underline}
 .ps b{font-family:ui-monospace,Menlo,monospace}.ps span{grid-column:1/-1;color:#a4acbb}
+.tim{margin:6px 10px 0;display:flex;flex-wrap:wrap;gap:5px;font-size:11.5px}.tim:empty{display:none}.tim span{padding:3px 8px;border-radius:999px;background:#151a24;border:1px solid #232a38;color:#c8cfdb}.tim span.me{border-color:#ffd400;color:#ffd400}.tim b{color:#fff}
+.bag{display:inline-block;margin-top:3px;padding:2px 8px;border-radius:6px;background:#3a3205;color:#ffd400;font-size:11.5px;font-weight:700}
 .err{margin:20px;padding:16px;border-radius:12px;background:#2d1414;border:1px solid #a33b35}
 </style></head><body>
 <div class="top"><div><b id="lok">Scanner Opname</b><small id="sid">Nyambung ke server...</small></div><button class="g" id="cam" hidden>Ganti kamera</button></div>
@@ -52,6 +54,7 @@ button{font:inherit;border:0;border-radius:12px;padding:12px 18px;font-weight:70
   <div class="row"><input id="in" placeholder="Alat scanner: langsung kebaca · Ketik: PID lalu Enter" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
   <div class="sync" id="sync"></div>
   <div class="nb" id="nb"></div>
+  <div class="tim" id="tim"></div>
   <div class="pisah" id="pisah"></div>
   <div class="rec" id="rec"></div>
 </div>
@@ -89,7 +92,8 @@ function add(raw){if(!S||!bisa(S.st))return;
   if(locked()){fb('warn','TUNGGU, LAGI NYIMPEN',pend()+' scan terakhir belum kesimpan. Scan dikunci sampai tersimpan biar gak dobel sama tim lain. Barang ini BELUM kehitung, scan ulang nanti.');beep('bad');if(!busy)flush();draw();return}
   var p=pidOf(raw);if(!p){fb('bad','Kode gak kebaca sebagai PID',String(raw).slice(0,60));beep('bad');return}
   var x=rows()[p]||{n:'',e:0,s:0},dbl=x.s>=Math.max(x.e,1);Q.push([p,1,Date.now()]);save();
-  if(dbl){fb('warn','SUDAH DISCAN '+(x.s+1)+'X',p+(x.n?' · '+x.n:'')+' · sebelumnya udah discan '+x.s+'x'+(x.e>1?' (sistem '+x.e+' pcs)':'')+'. Tetap dihitung, Batal kalau salah scan',p);
+  var oleh=S.by&&S.by[p]&&S.by[p]!==S.nama?S.by[p]:'';
+  if(dbl){fb('warn',oleh?'SUDAH DISCAN '+oleh.toUpperCase():'SUDAH DISCAN '+(x.s+1)+'X',p+(x.n?' · '+x.n:'')+' · sebelumnya udah discan '+x.s+'x'+(oleh?' (terakhir oleh '+oleh+')':'')+(x.e>1?' · sistem '+x.e+' pcs':'')+'. Tetap dihitung, Batal kalau salah scan',p);
     try{navigator.vibrate&&navigator.vibrate([120,60,120])}catch(e){}beep('warn');setTimeout(function(){beep('warn')},260)}
   else if(x.e>0){fb('good',x.e>1?'Cocok ('+(x.s+1)+' dari '+x.e+')':'Cocok',p+' · '+x.n+(x.s?' · udah discan '+x.s+'x sebelumnya, sistem '+x.e+' pcs':''),p);beep('good')}
   else{fb('bad','SURPLUS: gak ada di stok lokasi ini, ngecek lokasinya...',p+(x.n?' · '+x.n:''),p);beep('bad')}
@@ -97,7 +101,7 @@ function add(raw){if(!S||!bisa(S.st))return;
 function undo(p){if(!confirm('Batalin 1 scan '+p+'?'))return;var i=-1;for(var j=Q.length-1;j>=0;j--)if(Q[j][0]===p&&Q[j][1]>0){i=j;break}
   if(i>=0)Q.splice(i,1);else Q.push([p,-1,Date.now()]);save();for(var r=0;r<REC.length;r++)if(REC[r][0]===p){REC.splice(r,1);break}fb('','1 scan dibatalin',p);draw();soon(700)}
 var REC=[];
-function draw(){kpi();var m=rows(),ex={};S.exp.forEach(function(e){ex[e[0]]=1});
+function draw(){kpi();timDraw();var m=rows(),ex={};S.exp.forEach(function(e){ex[e[0]]=1});
   var P=Object.keys(m).filter(function(p){return !ex[p]&&m[p].s>0});
   $('#pisah').innerHTML=P.length?'<div class="ph"><b>Harus dipisah ('+P.length+' PID)</b><span>Fisiknya di sini, tapi di sistem bukan punya lokasi / gudang ini</span></div>'+P.map(function(p){var u=S.unk[p],k=u?kind(u):'';
     return '<div class="ps '+k+'"><i>'+(JENIS[k]||'CEK LOKASI')+'</i><b>'+esc(p)+'</b><span>'+esc(u&&u[0]||'')+(u?(u[1]?' · milik '+esc(u[1]):' · gak ada di sistem mana pun'):' · ngecek lokasinya...')+'</span></div>'}).join(''):'';
@@ -117,7 +121,10 @@ function flush(){if(!Q.length||busy){if(busy)soon(800);return}busy=true;var n=Ma
   api('scan',{ops:ops}).then(function(o){var baru=null;ops.forEach(function(q){if(q[1]>0&&!lama[q[0]]&&o.unk&&o.unk[q[0]])baru=q[0]});Q.splice(0,n);save();merge(o);if(baru)salah(baru);else if(wasLock&&!locked()){var k_=0;ops.forEach(function(q){if(q[1]>0)k_++});fb('good','TERSIMPAN, LANJUT SCAN',k_+' scan udah masuk server & data tim lain udah ke-update.');beep('good')}err='';busy=false;REC=REC.map(function(r){return r[1]==='belum kekirim'?[r[0],'terkirim']:r});draw();if(Q.length)soon(300)})
   .catch(function(e){busy=false;err=String(e&&e.message||e);if(/ditutup|tahap/i.test(err)){Q=[];save();stop();fail('Scan sesi ini udah ditutup. Lanjut validasi dari dashboard.')}else soon(5000);draw()})}
 /* balasan server cuma jumlah scan & info surplus; daftar stok sistem dipakai yang udah diambil di awal */
-function merge(o){if(!o||!S)return;S.st=o.st||S.st;S.sc=o.sc||S.sc;S.unk=o.unk||S.unk;if(o.log)S.log=o.log}
+function merge(o){if(!o||!S)return;S.st=o.st||S.st;S.sc=o.sc||S.sc;S.unk=o.unk||S.unk;if(o.log)S.log=o.log;if(o.by)S.by=o.by;if(o.tc)S.tc=o.tc}
+/* hitungan scan per orang di sesi ini (tim) */
+function timDraw(){var e=$('#tim');if(!e)return;var T=S.tc||{},K=Object.keys(T).filter(function(k){return T[k]>0}).sort(function(a,b){return T[b]-T[a]});
+  e.innerHTML=K.length>1||S.tim?'<span>Tim:</span>'+K.map(function(k){return '<span class="'+(k===S.nama?'me':'')+'">'+esc(k===S.nama?'Kamu':k)+' <b>'+T[k]+'</b></span>'}).join(''):''}
 /* barang fisik yang kedaftar di cabang / gudang lain: peringatan besar biar langsung dipisah */
 var JENIS={cabang:'SALAH CABANG',gudang:'SALAH GUDANG',tdk:'TIDAK TERDAFTAR'};
 function kind(u){return u&&u[1]?(u[3]||'cabang'):'tdk'}
@@ -157,10 +164,10 @@ var inp=$('#in');inp.onkeydown=function(e){if((e.key==='Enter'||e.key==='Tab')&&
   if(e.inputType==='insertFromPaste'||run>=8)t=setTimeout(function(){if(inp.value.trim()){add(inp.value);inp.value='';run=0}},150)})})();
 $('#go').onclick=start;
 api('get').then(function(o){S=o;if(!bisa(o.st)){fail('Sesi '+o.id+' udah '+o.st+', gak bisa scan lagi.');return}
-  $('#lok').textContent=o.lok;$('#sid').textContent=o.id+' · '+o.gud.join(', ')+' · '+(o.nama||'');
+  $('#lok').textContent=o.lok;$('#sid').innerHTML=esc(o.id+' · '+o.gud.join(', ')+' · '+(o.nama||''))+(o.bag?'<br><span class="bag">Bagian: '+esc(o.bag)+'</span>':'');
   REC=(o.log||[]).filter(function(x){return x[2]>0}).reverse().map(function(x){return [x[1],(x[0]||'').slice(11,19)+' · '+x[3]]});
   $('#app').hidden=false;draw();if(Q.length)soon(300);start();
-  setInterval(function(){if(!busy&&!Q.length&&!document.hidden)api('sc').then(function(o2){if(!busy&&!Q.length){merge(o2);draw();if(!bisa(S.st)){stop();fail('Opname sesi ini udah selesai, scan ditutup.')}}}).catch(function(){})},20000)})
+  setInterval(function(){if(!busy&&!Q.length&&!document.hidden)api('sc').then(function(o2){if(!busy&&!Q.length){merge(o2);draw();if(!bisa(S.st)){stop();fail('Opname sesi ini udah selesai, scan ditutup.')}}}).catch(function(){})},S.tim?10000:20000)})
 .catch(function(e){fail(String(e&&e.message||e))});
 })();
 </script>
