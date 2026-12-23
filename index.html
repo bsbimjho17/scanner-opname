@@ -121,7 +121,7 @@ function flush(){if(!Q.length||busy){if(busy)soon(800);return}busy=true;var n=Ma
   api('scan',{ops:ops}).then(function(o){var baru=null;ops.forEach(function(q){if(q[1]>0&&!lama[q[0]]&&o.unk&&o.unk[q[0]])baru=q[0]});Q.splice(0,n);save();merge(o);cekLater();if(baru)salah(baru);else if(wasLock&&!locked()){fb('good','TERSIMPAN, LANJUT SCAN','Antrean scan udah masuk server.');beep('good')}err='';busy=false;REC=REC.map(function(r){return r[1]==='belum kekirim'?[r[0],'terkirim']:r});draw();if(Q.length)soon(300)})
   .catch(function(e){busy=false;err=String(e&&e.message||e);if(/ditutup|tahap/i.test(err)){Q=[];save();stop();fail('Scan sesi ini udah ditutup. Lanjut validasi dari dashboard.')}else soon(5000);draw()})}
 /* balasan server cuma jumlah scan & info surplus; daftar stok sistem dipakai yang udah diambil di awal */
-function merge(o){if(!o||!S)return;S.st=o.st||S.st;S.sc=o.sc||S.sc;S.unk=o.unk||S.unk;if(o.log)S.log=o.log;if(o.by)S.by=o.by;if(o.tc)S.tc=o.tc}
+function merge(o){if(!o||!S)return;S.sv=o.sv||S.sv;S.st=o.st||S.st;S.sc=o.sc||S.sc;S.unk=o.unk||S.unk;if(o.log)S.log=o.log;if(o.by)S.by=o.by;if(o.tc)S.tc=o.tc}
 /* hitungan scan per orang di sesi ini (tim) */
 function timDraw(){var e=$('#tim');if(!e)return;var T=S.tc||{},K=Object.keys(T).filter(function(k){return T[k]>0}).sort(function(a,b){return T[b]-T[a]});
   e.innerHTML=K.length>1||S.tim?'<span>Tim:</span>'+K.map(function(k){return '<span class="'+(k===S.nama?'me':'')+'">'+esc(k===S.nama?'Kamu':k)+' <b>'+T[k]+'</b></span>'}).join(''):''}
@@ -179,7 +179,11 @@ function getRetry(n){return api('get').catch(function(e){var m=String(e&&e.messa
 getRetry(0).then(function(o){S=o;if(!bisa(o.st)){fail('Sesi '+o.id+' udah '+o.st+', gak bisa scan lagi.');return}
   try{localStorage.setItem(SK,JSON.stringify(o))}catch(e){}
   show(o);
-  setInterval(function(){if(!busy&&!Q.length&&!document.hidden)api('sc').then(function(o2){if(!busy&&!Q.length){merge(o2);draw();if(!bisa(S.st)){stop();fail('Opname sesi ini udah selesai, scan ditutup.')}}}).catch(function(){})},S.tim?10000:20000)})
+  /* tiap 5 detik nanya cap versi doang (ringan), data scan tim diambil cuma kalau ada yang baru. Sepi 3 menit = 12 detik, server lambat = melebar sendiri, tiap 30 detik tetap ambil penuh */
+  var pl=0,nx=Date.now()+4000,fu=Date.now(),ch=Date.now(),tv=null;
+  setInterval(function(){if(pl||busy||Q.length||document.hidden||Date.now()<nx)return;pl=1;var t0=Date.now(),v=null;
+    (t0-fu<30000?api('tik').then(function(r){v=String(r.v||'');return v!==String(S.sv||'')&&v!==tv}):Promise.resolve(true)).then(function(ada){if(!ada)return;
+      return api('sc').then(function(o2){fu=Date.now();if(v!==null)tv=v;if(busy||Q.length)return;if(o2.sv!==S.sv)ch=Date.now();merge(o2);draw();if(!bisa(S.st)){stop();fail('Opname sesi ini udah selesai, scan ditutup.')}})}).catch(function(){}).then(function(){pl=0;nx=Date.now()+Math.max(Date.now()-ch>18e4?12000:5000,Math.min(60000,(Date.now()-t0)*4))})},1000)})
 .catch(function(e){var m=String(e&&e.message||e),net=/load failed|failed to fetch|network/i.test(m);stop();if(!net)try{localStorage.removeItem(SK)}catch(x){}
   fail(net?'Gak bisa nyambung ke server ('+m+'). Cek internet HP, terus tekan Coba lagi. Kalau tetap gagal, buka link ini pakai Chrome.':m);if(net){var b=document.createElement('button');b.className='y';b.style.marginTop='12px';b.textContent='Coba lagi';b.onclick=function(){location.reload()};$('#err').appendChild(document.createElement('br'));$('#err').appendChild(b)}});
 })();
